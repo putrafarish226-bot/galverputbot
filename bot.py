@@ -1,9 +1,3 @@
-Ni **bot.py** penuh dari baris 1 sampai habis — dah termasuk:
- * Admin (8432300106) hantar fail takkan dianggap resit / *loop* balik ke admin
- * /hantar wajib guna <user_id> (contoh: /hantar 123456789 [catatan])
- * Teks pengesahan ok_ kekal ringkas tanpa ringkasan hero/skin
- * Tiada karakter tersembunyi/emoji rosak
-```python
 import asyncio
 import json
 import os
@@ -519,5 +513,3 @@ async def main() -> None:
 
 if __name__ == "__main__":
     asyncio.run(main())
-
-```
