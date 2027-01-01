@@ -1,4 +1,4 @@
-imimport asyncio
+imimportimport asyncio
 import json
 import os
 import random
@@ -64,18 +64,18 @@ def simpan_stok(data: dict) -> None:
 def teks_utama() -> str:
     return (
         f"Galver Put Shop (@{BOT_USERNAME})\n"
-        "━━━━━━━━━━━━━━\n"
-        "📦 Stok tersedia: ∞ akun\n"
+        "--------------\n"
+        "Stok tersedia: infinity akun\n"
         "DROP CHANGE SKIN\n"
-        "  ├─ Common — 100%\n"
-        "  ├─ Exceptional — 100%\n"
-        "  ├─ Deluxe — 70%\n"
-        "  ├─ Exquisite — 50%\n"
-        "  ├─ Grand — 20%\n"
-        "  └─ Supreme — 10%\n"
-        "━━━━━━━━━━━━━━\n"
-        "🎲 Akun dijual dalam paket acak.\n"
-        "Pilih paket → bayar → hantar ss resit → akun dikirim."
+        "  |- Common - 100%\n"
+        "  |- Exceptional - 100%\n"
+        "  |- Deluxe - 70%\n"
+        "  |- Exquisite - 50%\n"
+        "  |- Grand - 20%\n"
+        "  `- Supreme - 10%\n"
+        "--------------\n"
+        "Akun dijual dalam paket acak.\n"
+        "Pilih paket -> bayar -> hantar ss resit -> akun dikirim."
     )
 
 
@@ -88,12 +88,12 @@ def papan_utama() -> InlineKeyboardMarkup:
 def papan_paket() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("Paket Kecil · 10 akun · RM2", callback_data="pkg_kecil")],
-            [InlineKeyboardButton("Paket Sedang · 20 akun · RM4", callback_data="pkg_sedang")],
-            [InlineKeyboardButton("Paket Besar · 100 akun · RM15", callback_data="pkg_besar")],
-            [InlineKeyboardButton("Paket Boros · 200 akun · RM30", callback_data="pkg_boros")],
-            [InlineKeyboardButton("✨ Custom · min 6 · RM0.20/akun", callback_data="pkg_custom")],
-            [InlineKeyboardButton("« Menu Utama", callback_data="utama")],
+            [InlineKeyboardButton("Paket Kecil - 10 akun - RM2", callback_data="pkg_kecil")],
+            [InlineKeyboardButton("Paket Sedang - 20 akun - RM4", callback_data="pkg_sedang")],
+            [InlineKeyboardButton("Paket Besar - 100 akun - RM15", callback_data="pkg_besar")],
+            [InlineKeyboardButton("Paket Boros - 200 akun - RM30", callback_data="pkg_boros")],
+            [InlineKeyboardButton("Custom - min 6 - RM0.20/akun", callback_data="pkg_custom")],
+            [InlineKeyboardButton("Menu Utama", callback_data="utama")],
         ]
     )
 
@@ -123,11 +123,11 @@ async def senarai_order(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         await update.message.reply_text(f"Belum ada order aktif.{info_last}")
         return
     baris = [
-        f"• Order #{oid} — ID: {od['user_id']} ({od['nama_paket']}, {od['status']})"
+        f"- Order #{oid} - ID: {od['user_id']} ({od['nama_paket']}, {od['status']})"
         for oid, od in list(ORDERS.items())[-10:]
     ]
     extra = f"\nPembeli terakhir: {LAST_BUYER_ID}" if LAST_BUYER_ID else ""
-    await update.message.reply_text("📋 Order Terkini:\n" + "\n".join(baris) + extra)
+    await update.message.reply_text("Order Terkini:\n" + "\n".join(baris) + extra)
 
 
 async def hantar_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -162,33 +162,33 @@ async def hantar_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         if order_terakhir:
             oid, od = order_terakhir
             ringkasan = (
-                f"✅ Pembayaran Order #{oid} disahkan!\n"
-                f"📦 Ringkasan Order #{oid}\n"
-                f"• Paket: {od['nama_paket']}\n"
-                f"• Jumlah: {od['qty']} akun\n"
-                f"• Bayaran: {od['bayar']}"
+                f"Pembayaran Order #{oid} disahkan!\n"
+                f"Ringkasan Order #{oid}\n"
+                f"- Paket: {od['nama_paket']}\n"
+                f"- Jumlah: {od['qty']} akun\n"
+                f"- Bayaran: {od['bayar']}"
             )
             od["status"] = "selesai"
         else:
-            ringkasan = f"📦 Fail/akaun daripada admin (@{BOT_USERNAME}):"
+            ringkasan = f"Fail/akaun daripada admin (@{BOT_USERNAME}):"
 
         if catatan:
-            ringkasan += f"\n📝 Catatan: {catatan}"
+            ringkasan += f"\nCatatan: {catatan}"
 
         await context.bot.send_message(chat_id=target_id, text=ringkasan)
         await msg.reply_to_message.copy(chat_id=target_id)
         await context.bot.send_message(
             chat_id=target_id,
             text=(
-                "🙏 Segera login dan ganti data akun (email/password baru) ya. Terima kasih!\n\n"
+                "Segera login dan ganti data akun (email/password baru) ya. Terima kasih!\n\n"
                 "SEBARANG PERTANYAAN BOLEH CHAT PUTT\n"
                 "@putradaniall\n"
                 "wa.me/60106674787"
             ),
         )
-        await msg.reply_text(f"✅ Teks & fail berjaya dihantar ke user {target_id}.")
+        await msg.reply_text(f"Teks & fail berjaya dihantar ke user {target_id}.")
     except Exception:
-        await msg.reply_text(f"❌ Gagal hantar ke user {target_id}. Pastikan user pernah /start bot.")
+        await msg.reply_text(f"Gagal hantar ke user {target_id}. Pastikan user pernah /start bot.")
 
 
 async def teks_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -234,13 +234,13 @@ async def fail_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         if order_terakhir:
             oid, od = order_terakhir
             info_order = (
-                f"Order #{oid} · {od['nama_paket']} ({od['qty']} akun · {od['bayar']})\n"
+                f"Order #{oid} - {od['nama_paket']} ({od['qty']} akun - {od['bayar']})\n"
             )
             kb_admin = InlineKeyboardMarkup(
                 [
                     [
-                        InlineKeyboardButton("✅ Approve & Hantar", callback_data=f"ok_{oid}"),
-                        InlineKeyboardButton("❌ Tolak", callback_data=f"no_{oid}"),
+                        InlineKeyboardButton("Approve & Hantar", callback_data=f"ok_{oid}"),
+                        InlineKeyboardButton("Tolak", callback_data=f"no_{oid}"),
                     ]
                 ]
             )
@@ -252,7 +252,7 @@ async def fail_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             await context.bot.send_message(
                 chat_id=ADMIN_ID,
                 text=(
-                    f"🧾 Screenshot resit dari {label} (ID: {user.id})\n"
+                    f"Screenshot resit dari {label} (ID: {user.id})\n"
                     f"{info_order}"
                     f"Hantar fail/akaun: reply + /hantar {user.id}"
                 ),
@@ -264,7 +264,7 @@ async def fail_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             return
 
     await msg.reply_text(
-        "✅ Screenshot resit telah diterima dan dihantar ke admin. Sila tunggu pengesahan."
+        "Screenshot resit telah diterima dan dihantar ke admin. Sila tunggu pengesahan."
     )
 
 
@@ -307,22 +307,22 @@ async def buat_order(
     }
 
     teks = (
-        f"🧾 Order #{order_id} · @{BOT_USERNAME}\n"
-        "━━━━━━━━━━━━━━\n"
+        f"Order #{order_id} - @{BOT_USERNAME}\n"
+        "--------------\n"
         f"Paket: {nama_paket}\n"
         f"Isi: {qty} akun acak\n"
         f"Harga asas: RM {harga_asas:.2f}\n"
-        f"💳 Bayar persis: RM {bayar_persis:.2f}\n\n"
+        f"Bayar persis: RM {bayar_persis:.2f}\n\n"
         "Kaedah: Touch 'n Go eWallet / DuitNow QR\n"
         "Penama: PUTRA MUHAMMAD DANIAL FARISH BIN MOHD SHAHRIL\n"
-        "📸 Selepas bayar, terus hantar screenshot resit di chat ini (tak wajib tekan butang).\n"
-        f"⏰ Berlaku 10 minit (hingga {tamat} MYT).\n"
-        "🎲 Akun diagih selepas disahkan."
+        "Selepas bayar, terus hantar screenshot resit di chat ini (tak wajib tekan butang).\n"
+        f"Berlaku 10 minit (hingga {tamat} MYT).\n"
+        "Akun diagih selepas disahkan."
     )
     kb = InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("✅ Saya Dah Bayar", callback_data=f"paid_{order_id}")],
-            [InlineKeyboardButton("« Menu Utama", callback_data="utama")],
+            [InlineKeyboardButton("Saya Dah Bayar", callback_data=f"paid_{order_id}")],
+            [InlineKeyboardButton("Menu Utama", callback_data="utama")],
         ]
     )
 
@@ -355,8 +355,8 @@ async def on_klik(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
     elif data == "beli":
         teks = (
-            "🛒 Pilih Paket\n"
-            "━━━━━━━━━━━━━━\n"
+            "Pilih Paket\n"
+            "--------------\n"
             "Akun diberikan acak dari stok."
         )
         try:
@@ -384,19 +384,19 @@ async def on_klik(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             return
         order["status"] = "menunggu_admin"
         await query.message.reply_text(
-            f"✅ Order #{order_id} diterima!\n"
+            f"Order #{order_id} diterima!\n"
             f"Bot: @{BOT_USERNAME}\n"
             f"Paket: {order['nama_paket']} ({order['qty']} akun)\n"
             f"Jumlah: {order['bayar']}\n"
-            "📸 Sila hantar screenshot resit pembayaran di chat ini sekarang.\n"
+            "Sila hantar screenshot resit pembayaran di chat ini sekarang.\n"
             "Status: Menunggu resit & pengesahan admin."
         )
         if ADMIN_ID:
             kb_admin = InlineKeyboardMarkup(
                 [
                     [
-                        InlineKeyboardButton("✅ Approve & Hantar", callback_data=f"ok_{order_id}"),
-                        InlineKeyboardButton("❌ Tolak", callback_data=f"no_{order_id}"),
+                        InlineKeyboardButton("Approve & Hantar", callback_data=f"ok_{order_id}"),
+                        InlineKeyboardButton("Tolak", callback_data=f"no_{order_id}"),
                     ]
                 ]
             )
@@ -433,13 +433,13 @@ async def on_klik(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             for item in dipilih:
                 stok["akun"].remove(item)
             simpan_stok(stok)
-            senarai = "\n".join(f"• {a}" for a in dipilih)
-            teks_akun = f"✅ Bayaran Order #{order_id} disahkan!\n\nAkun anda:\n{senarai}"
+            senarai = "\n".join(f"- {a}" for a in dipilih)
+            teks_akun = f"Bayaran Order #{order_id} disahkan!\n\nAkun anda:\n{senarai}"
         elif UNLIMITED_STOCK:
             teks_akun = (
-                f"✅ Bayaran Order #{order_id} disahkan!\n"
+                f"Bayaran Order #{order_id} disahkan!\n"
                 f"Paket: {order['nama_paket']} ({qty} akun)\n"
-                "Stok dalam stok.json kosong — admin akan hantar akun secara manual."
+                "Stok dalam stok.json kosong - admin akan hantar akun secara manual."
             )
         else:
             await query.message.reply_text("Stok tidak cukup!")
@@ -457,7 +457,7 @@ async def on_klik(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         order = ORDERS.get(order_id)
         if order:
             order["status"] = "ditolak"
-            await context.bot.send_message(chat_id=order["user_id"], text=f"❌ Order #{order_id} ditolak.")
+            await context.bot.send_message(chat_id=order["user_id"], text=f"Order #{order_id} ditolak.")
         await query.edit_message_text(f"Order #{order_id} ditolak.")
 
 
@@ -506,3 +506,4 @@ async def main() -> None:
 
 if __name__ == "__main__":
     asyncio.run(main())
+))
