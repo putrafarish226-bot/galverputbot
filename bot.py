@@ -1,4 +1,4 @@
-import asyncio
+imimport asyncio
 import json
 import os
 import random
@@ -36,6 +36,7 @@ PAKET = {
 
 ORDERS: dict[str, dict] = {}
 ORDER_COUNTER = 0
+LAST_BUYER_ID: int | None = None
 TZ_MY = timezone(timedelta(hours=8))
 
 
@@ -111,6 +112,24 @@ async def batal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text("Mod custom dibatalkan.", reply_markup=papan_utama())
 
 
+async def senarai_order(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message or not update.effective_user:
+        return
+    if update.effective_user.id != ADMIN_ID:
+        await update.message.reply_text("Akses admin sahaja.")
+        return
+    if not ORDERS:
+        info_last = f"\nPembeli terakhir: {LAST_BUYER_ID}" if LAST_BUYER_ID else ""
+        await update.message.reply_text(f"Belum ada order aktif.{info_last}")
+        return
+    baris = [
+        f"• Order #{oid} — ID: {od['user_id']} ({od['nama_paket']}, {od['status']})"
+        for oid, od in list(ORDERS.items())[-10:]
+    ]
+    extra = f"\nPembeli terakhir: {LAST_BUYER_ID}" if LAST_BUYER_ID else ""
+    await update.message.reply_text("📋 Order Terkini:\n" + "\n".join(baris) + extra)
+
+
 async def hantar_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     msg = update.message
     user = update.effective_user
@@ -119,15 +138,19 @@ async def hantar_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if user.id != ADMIN_ID:
         await msg.reply_text("Akses admin sahaja.")
         return
-    if not context.args or not context.args[0].isdigit():
-        await msg.reply_text("Guna: reply fail dengan /hantar <user_id> [catatan]")
-        return
     if not msg.reply_to_message:
         await msg.reply_text("Sila reply fail atau mesej yang nak dihantar kepada pembeli.")
         return
 
-    target_id = int(context.args[0])
-    catatan = " ".join(context.args[1:]).strip()
+    if context.args and context.args[0].isdigit():
+        target_id = int(context.args[0])
+        catatan = " ".join(context.args[1:]).strip()
+    elif LAST_BUYER_ID:
+        target_id = LAST_BUYER_ID
+        catatan = " ".join(context.args).strip()
+    else:
+        await msg.reply_text("Guna: reply fail dengan /hantar <user_id> [catatan]")
+        return
 
     order_terakhir = None
     for oid in reversed(list(ORDERS.keys())):
@@ -156,7 +179,12 @@ async def hantar_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         await msg.reply_to_message.copy(chat_id=target_id)
         await context.bot.send_message(
             chat_id=target_id,
-            text="🙏 Segera login dan ganti data akun (email/password baru) ya. Terima kasih!",
+            text=(
+                "🙏 Segera login dan ganti data akun (email/password baru) ya. Terima kasih!\n\n"
+                "SEBARANG PERTANYAAN BOLEH CHAT PUTT\n"
+                "@putradaniall\n"
+                "wa.me/60106674787"
+            ),
         )
         await msg.reply_text(f"✅ Teks & fail berjaya dihantar ke user {target_id}.")
     except Exception:
@@ -183,10 +211,14 @@ async def teks_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 
 async def fail_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    global LAST_BUYER_ID
     msg = update.message
     user = update.effective_user
     if not msg or not user:
         return
+
+    if user.id != ADMIN_ID:
+        LAST_BUYER_ID = user.id
 
     order_terakhir = None
     for oid in reversed(list(ORDERS.keys())):
@@ -243,10 +275,13 @@ async def buat_order(
     qty: int,
     harga_asas: float,
 ) -> None:
-    global ORDER_COUNTER
+    global ORDER_COUNTER, LAST_BUYER_ID
     user = update.effective_user
     if not user:
         return
+
+    if user.id != ADMIN_ID:
+        LAST_BUYER_ID = user.id
 
     stok = muat_stok()
     if not UNLIMITED_STOCK and len(stok["akun"]) < qty:
@@ -446,6 +481,7 @@ async def main() -> None:
     app = ApplicationBuilder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("batal", batal))
+    app.add_handler(CommandHandler("orders", senarai_order))
     app.add_handler(CommandHandler("hantar", hantar_admin))
     app.add_handler(CallbackQueryHandler(on_klik))
     app.add_handler(
