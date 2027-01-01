@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from aiohttp import web
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.constants import ParseMode
 from telegram.ext import (
     ApplicationBuilder,
     CallbackQueryHandler,
@@ -106,7 +107,13 @@ def papan_admin_order(order_id: str, user_id: int) -> InlineKeyboardMarkup:
                 InlineKeyboardButton("Approve & Hantar", callback_data=f"ok_{order_id}"),
                 InlineKeyboardButton("Tolak", callback_data=f"no_{order_id}"),
             ],
-            [InlineKeyboardButton("Hantar Fail ke Pembeli", callback_data=f"send_{user_id}")],
+            [
+                InlineKeyboardButton("Hantar Fail ke Pembeli", callback_data=f"send_{user_id}"),
+                InlineKeyboardButton(
+                    "Isi /hantar ID",
+                    switch_inline_query_current_chat=f"/hantar {user_id} ",
+                ),
+            ],
         ]
     )
 
@@ -153,10 +160,32 @@ async def hantar_payload_ke_pembeli(
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not update.message:
+    global ADMIN_PENDING_TARGET
+    msg = update.message
+    user = update.effective_user
+    if not msg or not user:
         return
+
     context.user_data["menunggu_custom"] = False
-    await update.message.reply_text(teks_utama(), reply_markup=papan_utama())
+
+    if user.id == ADMIN_ID and context.args:
+        arg = context.args[0].strip()
+        if arg.startswith("-(") and arg.endswith(")") and arg[2:-1].isdigit():
+            ADMIN_PENDING_TARGET = int(arg[2:-1])
+            await msg.reply_text(
+                f"Target hantar fail diset ke {ADMIN_PENDING_TARGET}. "
+                "Hantar fail/teks sekarang (atau /batal)."
+            )
+            return
+        if arg.startswith("-") and arg[1:].isdigit():
+            ADMIN_PENDING_TARGET = int(arg[1:])
+            await msg.reply_text(
+                f"Target hantar fail diset ke {ADMIN_PENDING_TARGET}. "
+                "Hantar fail/teks sekarang (atau /batal)."
+            )
+            return
+
+    await msg.reply_text(teks_utama(), reply_markup=papan_utama())
 
 
 async def batal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -178,15 +207,19 @@ async def senarai_order(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         await update.message.reply_text("Akses admin sahaja.")
         return
     if not ORDERS:
-        info_last = f"\nPembeli terakhir: {LAST_BUYER_ID}" if LAST_BUYER_ID else ""
-        await update.message.reply_text(f"Belum ada order aktif.{info_last}")
+        info_last = f"\nPembeli terakhir: <code>{LAST_BUYER_ID}</code>" if LAST_BUYER_ID else ""
+        await update.message.reply_text(
+            f"Belum ada order aktif.{info_last}", parse_mode=ParseMode.HTML
+        )
         return
     baris = [
-        f"- Order #{oid} - ID: {od['user_id']} ({od['nama_paket']}, {od['status']})"
+        f"- Order #{oid} - ID: <code>{od['user_id']}</code> ({od['nama_paket']}, {od['status']})"
         for oid, od in list(ORDERS.items())[-10:]
     ]
-    extra = f"\nPembeli terakhir: {LAST_BUYER_ID}" if LAST_BUYER_ID else ""
-    await update.message.reply_text("Order Terkini:\n" + "\n".join(baris) + extra)
+    extra = f"\nPembeli terakhir: <code>{LAST_BUYER_ID}</code>" if LAST_BUYER_ID else ""
+    await update.message.reply_text(
+        "Order Terkini:\n" + "\n".join(baris) + extra, parse_mode=ParseMode.HTML
+    )
 
 
 async def hantar_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -293,17 +326,26 @@ async def fail_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         else:
             info_order = ""
             kb_admin = InlineKeyboardMarkup(
-                [[InlineKeyboardButton("Hantar Fail ke Pembeli", callback_data=f"send_{user.id}")]]
+                [
+                    [InlineKeyboardButton("Hantar Fail ke Pembeli", callback_data=f"send_{user.id}")],
+                    [
+                        InlineKeyboardButton(
+                            "Isi /hantar ID",
+                            switch_inline_query_current_chat=f"/hantar {user.id} ",
+                        )
+                    ],
+                ]
             )
 
         try:
             await context.bot.send_message(
                 chat_id=ADMIN_ID,
                 text=(
-                    f"Screenshot resit dari {label} (ID: {user.id})\n"
+                    f"Screenshot resit dari {label} (ID: <code>{user.id}</code>)\n"
                     f"{info_order}"
-                    f"Hantar fail/akaun: reply + /hantar {user.id}"
+                    f"Hantar fail/akaun: reply + <code>/hantar {user.id}</code>"
                 ),
+                parse_mode=ParseMode.HTML,
                 reply_markup=kb_admin,
             )
             await msg.copy(chat_id=ADMIN_ID)
@@ -447,11 +489,12 @@ async def on_klik(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                     chat_id=ADMIN_ID,
                     text=(
                         f"Semak bayaran Order #{order_id} (@{BOT_USERNAME})\n"
-                        f"User: {user_label} (ID: {order['user_id']})\n"
+                        f"User: {user_label} (ID: <code>{order['user_id']}</code>)\n"
                         f"Paket: {order['nama_paket']} ({order['qty']} akun)\n"
                         f"Jumlah: {order['bayar']}\n"
-                        f"Hantar fail: reply fail + /hantar {order['user_id']}"
+                        f"Hantar fail: reply + <code>/hantar {order['user_id']}</code>"
                     ),
+                    parse_mode=ParseMode.HTML,
                     reply_markup=papan_admin_order(order_id, order["user_id"]),
                 )
             except Exception:
@@ -466,7 +509,8 @@ async def on_klik(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             return
         ADMIN_PENDING_TARGET = int(raw_id)
         await query.message.reply_text(
-            f"Siap! Hantar fail/teks seterusnya untuk dihantar terus ke {ADMIN_PENDING_TARGET} (atau /batal)."
+            f"Siap! Hantar fail/teks seterusnya untuk dihantar terus ke <code>{ADMIN_PENDING_TARGET}</code> (atau /batal).",
+            parse_mode=ParseMode.HTML,
         )
 
     elif data.startswith("ok_"):
