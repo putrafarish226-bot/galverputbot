@@ -74,7 +74,7 @@ def teks_utama() -> str:
         "  └─ Supreme — 10%\n"
         "━━━━━━━━━━━━━━\n"
         "🎲 Akun dijual dalam paket acak.\n"
-        "Pilih paket → bayar → konfirmasi admin → akun dikirim."
+        "Pilih paket → bayar → hantar ss resit → akun dikirim."
     )
 
 
@@ -120,20 +120,45 @@ async def hantar_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         await msg.reply_text("Akses admin sahaja.")
         return
     if not context.args or not context.args[0].isdigit():
-        await msg.reply_text("Guna: reply fail/mesej dengan /hantar <user_id>")
+        await msg.reply_text("Guna: reply fail dengan /hantar <user_id> [catatan]")
         return
     if not msg.reply_to_message:
         await msg.reply_text("Sila reply fail atau mesej yang nak dihantar kepada pembeli.")
         return
 
     target_id = int(context.args[0])
+    catatan = " ".join(context.args[1:]).strip()
+
+    order_terakhir = None
+    for oid in reversed(list(ORDERS.keys())):
+        if ORDERS[oid]["user_id"] == target_id:
+            order_terakhir = (oid, ORDERS[oid])
+            break
+
     try:
+        if order_terakhir:
+            oid, od = order_terakhir
+            ringkasan = (
+                f"✅ Pembayaran Order #{oid} disahkan!\n"
+                f"📦 Ringkasan Order #{oid}\n"
+                f"• Paket: {od['nama_paket']}\n"
+                f"• Jumlah: {od['qty']} akun\n"
+                f"• Bayaran: {od['bayar']}"
+            )
+            od["status"] = "selesai"
+        else:
+            ringkasan = f"📦 Fail/akaun daripada admin (@{BOT_USERNAME}):"
+
+        if catatan:
+            ringkasan += f"\n📝 Catatan: {catatan}"
+
+        await context.bot.send_message(chat_id=target_id, text=ringkasan)
+        await msg.reply_to_message.copy(chat_id=target_id)
         await context.bot.send_message(
             chat_id=target_id,
-            text=f"📦 Fail/akaun daripada admin (@{BOT_USERNAME}):",
+            text="🙏 Segera login dan ganti data akun (email/password baru) ya. Terima kasih!",
         )
-        await msg.reply_to_message.copy(chat_id=target_id)
-        await msg.reply_text(f"✅ Berjaya dihantar ke user {target_id}.")
+        await msg.reply_text(f"✅ Teks & fail berjaya dihantar ke user {target_id}.")
     except Exception:
         await msg.reply_text(f"❌ Gagal hantar ke user {target_id}. Pastikan user pernah /start bot.")
 
@@ -163,22 +188,52 @@ async def fail_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if not msg or not user:
         return
 
+    order_terakhir = None
+    for oid in reversed(list(ORDERS.keys())):
+        if ORDERS[oid]["user_id"] == user.id:
+            order_terakhir = (oid, ORDERS[oid])
+            break
+
+    if order_terakhir and order_terakhir[1]["status"] == "pending":
+        order_terakhir[1]["status"] = "menunggu_admin"
+
     if ADMIN_ID:
         label = f"@{user.username}" if user.username else str(user.id)
+        if order_terakhir:
+            oid, od = order_terakhir
+            info_order = (
+                f"Order #{oid} · {od['nama_paket']} ({od['qty']} akun · {od['bayar']})\n"
+            )
+            kb_admin = InlineKeyboardMarkup(
+                [
+                    [
+                        InlineKeyboardButton("✅ Approve & Hantar", callback_data=f"ok_{oid}"),
+                        InlineKeyboardButton("❌ Tolak", callback_data=f"no_{oid}"),
+                    ]
+                ]
+            )
+        else:
+            info_order = ""
+            kb_admin = None
+
         try:
             await context.bot.send_message(
                 chat_id=ADMIN_ID,
                 text=(
-                    f"📎 Fail/resit dari {label} (ID: {user.id})\n"
-                    f"Balas fail ini guna: /hantar {user.id}"
+                    f"🧾 Screenshot resit dari {label} (ID: {user.id})\n"
+                    f"{info_order}"
+                    f"Hantar fail/akaun: reply + /hantar {user.id}"
                 ),
+                reply_markup=kb_admin,
             )
             await msg.copy(chat_id=ADMIN_ID)
         except Exception:
-            await msg.reply_text("Gagal hantar fail ke admin. Semak ADMIN_ID.")
+            await msg.reply_text("Gagal hantar screenshot resit ke admin. Semak ADMIN_ID.")
             return
 
-    await msg.reply_text("✅ Fail/resit diterima. Admin akan semak.")
+    await msg.reply_text(
+        "✅ Screenshot resit telah diterima dan dihantar ke admin. Sila tunggu pengesahan."
+    )
 
 
 async def buat_order(
@@ -225,7 +280,7 @@ async def buat_order(
         f"💳 Bayar persis: RM {bayar_persis:.2f}\n\n"
         "Kaedah: Touch 'n Go eWallet / DuitNow QR\n"
         "Penama: PUTRA MUHAMMAD DANIAL FARISH BIN MOHD SHAHRIL\n"
-        "Tekan 'Saya Dah Bayar' selepas bayaran dibuat.\n"
+        "📸 Selepas bayar, terus hantar screenshot resit di chat ini (tak wajib tekan butang).\n"
         f"⏰ Berlaku 10 minit (hingga {tamat} MYT).\n"
         "🎲 Akun diagih selepas disahkan."
     )
@@ -298,7 +353,8 @@ async def on_klik(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             f"Bot: @{BOT_USERNAME}\n"
             f"Paket: {order['nama_paket']} ({order['qty']} akun)\n"
             f"Jumlah: {order['bayar']}\n"
-            "Status: Menunggu pengesahan admin."
+            "📸 Sila hantar screenshot resit pembayaran di chat ini sekarang.\n"
+            "Status: Menunggu resit & pengesahan admin."
         )
         if ADMIN_ID:
             kb_admin = InlineKeyboardMarkup(
