@@ -1,6 +1,8 @@
-import asyncio
+importimport asyncio
 import json
 import os
+import random
+from datetime import datetime, timedelta
 from pathlib import Path
 from aiohttp import web
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -9,23 +11,40 @@ from telegram.ext import (
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
+    MessageHandler,
+    filters,
 )
 
 BASE_DIR = Path(__file__).resolve().parent
 STOK_FILE = BASE_DIR / "stok.json"
 TOKEN = os.getenv("BOT_TOKEN")
+ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
+QR_URL = os.getenv("QR_URL", "").strip()
 
-TEKS_UTAMA = (
-    "Selamat datang ke *Galver Put Shop*!\n"
-    "Pilih menu di bawah untuk melihat stok atau membuat tempahan."
-)
+PAKET = {
+    "kecil": ("Paket Kecil", 10, 2.00),
+    "sedang": ("Paket Sedang", 20, 4.00),
+    "besar": ("Paket Besar", 100, 15.00),
+    "boros": ("Paket Boros", 200, 30.00),
+}
+
+ORDERS: dict[str, dict] = {}
+ORDER_COUNTER = 575
 
 
 def muat_stok() -> dict:
     if not STOK_FILE.exists():
-        return {}
+        return {"akun": []}
     with open(STOK_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
+        data = json.load(f)
+    if "akun" not in data or not isinstance(data["akun"], list):
+        data["akun"] = []
+    return data
+
+
+def simpan_stok(data: dict) -> None:
+    with open(STOK_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
 
 
 def papan_utama() -> InlineKeyboardMarkup:
@@ -37,14 +56,14 @@ def papan_utama() -> InlineKeyboardMarkup:
     )
 
 
-def papan_beli() -> InlineKeyboardMarkup:
+def papan_paket() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [
-                InlineKeyboardButton("1 Akun", callback_data="pkg_1"),
-                InlineKeyboardButton("3 Akun", callback_data="pkg_3"),
-                InlineKeyboardButton("5 Akun", callback_data="pkg_5"),
-            ],
+            [InlineKeyboardButton("Paket Kecil · 10 akun · RM2", callback_data="pkg_kecil")],
+            [InlineKeyboardButton("Paket Sedang · 20 akun · RM4", callback_data="pkg_sedang")],
+            [InlineKeyboardButton("Paket Besar · 100 akun · RM15", callback_data="pkg_besar")],
+            [InlineKeyboardButton("Paket Boros · 200 akun · RM30", callback_data="pkg_boros")],
+            [InlineKeyboardButton("✨ Custom · min 6 · RM0.20/akun", callback_data="pkg_custom")],
             [InlineKeyboardButton("« Menu Utama", callback_data="utama")],
         ]
     )
@@ -53,12 +72,102 @@ def papan_beli() -> InlineKeyboardMarkup:
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not update.message:
         return
+    context.user_data["menunggu_custom"] = False
     stok = muat_stok()
-    jumlah = stok.get("jumlah", "Tidak ditetapkan")
-    teks = f"{TEKS_UTAMA}\n\nStok semasa: *{jumlah}*"
-    await update.message.reply_text(
-        teks, parse_mode="Markdown", reply_markup=papan_utama()
+    baki = len(stok["akun"])
+    teks = (
+        "Selamat datang ke *Galver Put Shop*!\n"
+        f"Stok semasa: *{baki} akun*\n"
+        "Pilih menu di bawah."
     )
+    await update.message.reply_text(teks, parse_mode="Markdown", reply_markup=papan_utama())
+
+
+async def batal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message:
+        return
+    context.user_data["menunggu_custom"] = False
+    await update.message.reply_text("Mod custom dibatalkan.", reply_markup=papan_utama())
+
+
+async def teks_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message or not update.message.text:
+        return
+    if context.user_data.get("menunggu_custom"):
+        raw = update.message.text.strip()
+        if not raw.isdigit():
+            await update.message.reply_text("Masukkan nombor bulat yang sah (minimum 6 akun).")
+            return
+        qty = int(raw)
+        if qty < 6:
+            await update.message.reply_text(
+                "Custom wajib *6 akun ke atas*. Sila taip semula jumlah (atau /batal).",
+                parse_mode="Markdown",
+            )
+            return
+        context.user_data["menunggu_custom"] = False
+        total = round(qty * 0.20, 2)
+        await buat_order(update, context, f"Custom ({qty} akun)", qty, total)
+
+
+async def buat_order(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    nama_paket: str,
+    qty: int,
+    harga_asas: float,
+) -> None:
+    global ORDER_COUNTER
+    stok = muat_stok()
+    if len(stok["akun"]) < qty:
+        msg = f"Stok tidak cukup (baki: {len(stok['akun'])} akun)."
+        if update.callback_query and update.callback_query.message:
+            await update.callback_query.message.reply_text(msg)
+        elif update.message:
+            await update.message.reply_text(msg)
+        return
+
+    ORDER_COUNTER += 1
+    order_id = str(ORDER_COUNTER)
+    unik = random.randint(1, 99) / 100
+    bayar_persis = harga_asas + unik
+    tamat = (datetime.now() + timedelta(minutes=10)).strftime("%H:%M")
+
+    ORDERS[order_id] = {
+        "user_id": update.effective_user.id,
+        "nama_paket": nama_paket,
+        "qty": qty,
+        "bayar": f"RM {bayar_persis:.2f}",
+        "status": "pending",
+    }
+
+    teks = (
+        f"🧾 *Order #{order_id}*\n"
+        "━━━━━━━━━━━━━━\n"
+        f"Paket: *{nama_paket}*\n"
+        f"Isi: *{qty} akun acak*\n"
+        f"Harga asas: *RM {harga_asas:.2f}*\n"
+        f"💳 Bayar persis: *RM {bayar_persis:.2f}*\n\n"
+        "Kaedah: *Touch 'n Go eWallet / DuitNow QR*\n"
+        "Penama: *PUTRA MUHAMMAD DANIAL FARISH BIN MOHD SHAHRIL*[span_0](start_span)[span_0](end_span)\n"
+        "Rujuk admin / QR rasmi penjual jika perlu, kemudian tekan *Saya Dah Bayar*.\n"
+        f"⏰ Berlaku 10 minit (hingga {tamat}).\n"
+        "🎲 Akun diagih selepas disahkan."
+    )
+    kb = InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("✅ Saya Dah Bayar", callback_data=f"paid_{order_id}")],
+            [InlineKeyboardButton("« Menu Utama", callback_data="utama")],
+        ]
+    )
+
+    target = update.callback_query.message if update.callback_query else update.message
+    if not target:
+        return
+    if QR_URL:
+        await target.reply_photo(photo=QR_URL, caption=teks, parse_mode="Markdown", reply_markup=kb)
+    else:
+        await target.reply_text(teks, parse_mode="Markdown", reply_markup=kb)
 
 
 async def on_klik(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -66,35 +175,100 @@ async def on_klik(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not query:
         return
     await query.answer()
-
     data = query.data or ""
-    stok = muat_stok()
 
     if data == "utama":
-        jumlah = stok.get("jumlah", "Tidak ditetapkan")
+        context.user_data["menunggu_custom"] = False
+        stok = muat_stok()
         await query.edit_message_text(
-            f"{TEKS_UTAMA}\n\nStok semasa: *{jumlah}*",
+            f"Selamat datang ke *Galver Put Shop*!\nStok semasa: *{len(stok['akun'])} akun*",
             parse_mode="Markdown",
             reply_markup=papan_utama(),
         )
     elif data == "beli":
-        await query.edit_message_text(
-            "Pilih pakej pembelian:", reply_markup=papan_beli()
+        stok = muat_stok()
+        teks = (
+            "🛒 *Pilih Paket*\n"
+            "━━━━━━━━━━━━━━\n"
+            f"Stok semasa: *{len(stok['akun'])} akun*\n"
+            "Akun diberikan acak dari stok."
         )
+        await query.edit_message_text(teks, parse_mode="Markdown", reply_markup=papan_paket())
     elif data == "stok":
-        foto = BASE_DIR / "banner.jpg"
-        caption = f"Stok Galver Put Shop: {stok.get('jumlah', 'Tidak ditetapkan')}"
-        if foto.exists() and query.message:
-            with open(foto, "rb") as img:
-                await query.message.reply_photo(photo=img, caption=caption)
-        elif query.message:
-            await query.message.reply_text(caption)
+        stok = muat_stok()
+        await query.message.reply_text(
+            f"Stok Galver Put Shop: *{len(stok['akun'])} akun*",
+            parse_mode="Markdown",
+        )
+    elif data == "pkg_custom":
+        context.user_data["menunggu_custom"] = True
+        await query.message.reply_text(
+            "Taip jumlah akun yang awak nak (*minimum 6 akun*, *RM 0.20/akun*):",
+            parse_mode="Markdown",
+        )
     elif data.startswith("pkg_"):
-        qty = data.split("_", 1)[1]
-        if query.message:
-            await query.message.reply_text(
-                f"Paket {qty} akun dipilih.\nSila hubungi admin untuk proses bayaran."
+        key = data.split("_", 1)[1]
+        if key in PAKET:
+            nama, qty, harga = PAKET[key]
+            await buat_order(update, context, nama, qty, harga)
+    elif data.startswith("paid_"):
+        order_id = data.split("_", 1)[1]
+        order = ORDERS.get(order_id)
+        if not order or order["status"] != "pending":
+            await query.message.reply_text("Order tidak ditemui atau sudah diproses.")
+            return
+        order["status"] = "menunggu_admin"
+        await query.message.reply_text(f"Order #{order_id} dihantar untuk semakan admin.")
+        if ADMIN_ID:
+            kb_admin = InlineKeyboardMarkup(
+                [
+                    [
+                        InlineKeyboardButton("✅ Approve & Hantar", callback_data=f"ok_{order_id}"),
+                        InlineKeyboardButton("❌ Tolak", callback_data=f"no_{order_id}"),
+                    ]
+                ]
             )
+            await context.bot.send_message(
+                chat_id=ADMIN_ID,
+                text=(
+                    f"Semak bayaran Order #{order_id}\n"
+                    f"User: `{order['user_id']}`\n"
+                    f"Paket: {order['nama_paket']} ({order['qty']} akun)\n"
+                    f"Jumlah: {order['bayar']}"
+                ),
+                parse_mode="Markdown",
+                reply_markup=kb_admin,
+            )
+    elif data.startswith("ok_") and query.from_user.id == ADMIN_ID:
+        order_id = data.split("_", 1)[1]
+        order = ORDERS.get(order_id)
+        if not order:
+            return
+        stok = muat_stok()
+        qty = order["qty"]
+        if len(stok["akun"]) < qty:
+            await query.message.reply_text("Stok tidak cukup!")
+            return
+        dipilih = random.sample(stok["akun"], qty)
+        for item in dipilih:
+            stok["akun"].remove(item)
+        simpan_stok(stok)
+        order["status"] = "selesai"
+
+        senarai = "\n".join(f"• `{a}`" for a in dipilih)
+        await context.bot.send_message(
+            chat_id=order["user_id"],
+            text=f"✅ Bayaran Order #{order_id} disahkan!\n\nAkun anda:\n{senarai}",
+            parse_mode="Markdown",
+        )
+        await query.edit_message_text(f"Order #{order_id} selesai & dihantar.")
+    elif data.startswith("no_") and query.from_user.id == ADMIN_ID:
+        order_id = data.split("_", 1)[1]
+        order = ORDERS.get(order_id)
+        if order:
+            order["status"] = "ditolak"
+            await context.bot.send_message(chat_id=order["user_id"], text=f"❌ Order #{order_id} ditolak.")
+        await query.edit_message_text(f"Order #{order_id} ditolak.")
 
 
 async def mula_web_server() -> web.AppRunner:
@@ -103,30 +277,26 @@ async def mula_web_server() -> web.AppRunner:
 
     app_web = web.Application()
     app_web.router.add_get("/", health)
-    app_web.router.add_get("/healthz", health)
-
     runner = web.AppRunner(app_web)
     await runner.setup()
     port = int(os.getenv("PORT", "10000"))
-    site = web.TCPSite(runner, "0.0.0.0", port)
-    await site.start()
+    await web.TCPSite(runner, "0.0.0.0", port).start()
     return runner
 
 
 async def main() -> None:
     if not TOKEN:
         raise RuntimeError("BOT_TOKEN tiada dalam Environment Variables.")
-
     runner = await mula_web_server()
-
     app = ApplicationBuilder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("batal", batal))
     app.add_handler(CallbackQueryHandler(on_klik))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, teks_handler))
 
     await app.initialize()
     await app.start()
     await app.updater.start_polling(drop_pending_updates=True)
-
     try:
         await asyncio.Event().wait()
     finally:
@@ -138,3 +308,4 @@ async def main() -> None:
 
 if __name__ == "__main__":
     asyncio.run(main())
+
