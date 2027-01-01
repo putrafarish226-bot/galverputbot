@@ -1,3 +1,9 @@
+Ni **bot.py** penuh dari baris 1 sampai habis — dah termasuk:
+ * Admin (8432300106) hantar fail takkan dianggap resit / *loop* balik ke admin
+ * /hantar wajib guna <user_id> (contoh: /hantar 123456789 [catatan])
+ * Teks pengesahan ok_ kekal ringkas tanpa ringkasan hero/skin
+ * Tiada karakter tersembunyi/emoji rosak
+```python
 import asyncio
 import json
 import os
@@ -141,16 +147,12 @@ async def hantar_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if not msg.reply_to_message:
         await msg.reply_text("Sila reply fail atau mesej yang nak dihantar kepada pembeli.")
         return
-
-    if context.args and context.args[0].isdigit():
-        target_id = int(context.args[0])
-        catatan = " ".join(context.args[1:]).strip()
-    elif LAST_BUYER_ID:
-        target_id = LAST_BUYER_ID
-        catatan = " ".join(context.args).strip()
-    else:
-        await msg.reply_text("Guna: reply fail dengan /hantar <user_id> [catatan]")
+    if not context.args or not context.args[0].isdigit():
+        await msg.reply_text("Wajib guna: reply fail dengan /hantar <user_id> [catatan]")
         return
+
+    target_id = int(context.args[0])
+    catatan = " ".join(context.args[1:]).strip()
 
     order_terakhir = None
     for oid in reversed(list(ORDERS.keys())):
@@ -217,8 +219,14 @@ async def fail_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if not msg or not user:
         return
 
-    if user.id != ADMIN_ID:
-        LAST_BUYER_ID = user.id
+    if user.id == ADMIN_ID:
+        hint_id = f" {LAST_BUYER_ID}" if LAST_BUYER_ID else " <user_id>"
+        await msg.reply_text(
+            f"Fail diterima. Reply fail ini dengan /hantar{hint_id} untuk hantar ke pembeli."
+        )
+        return
+
+    LAST_BUYER_ID = user.id
 
     order_terakhir = None
     for oid in reversed(list(ORDERS.keys())):
@@ -434,12 +442,17 @@ async def on_klik(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 stok["akun"].remove(item)
             simpan_stok(stok)
             senarai = "\n".join(f"- {a}" for a in dipilih)
-            teks_akun = f"Bayaran Order #{order_id} disahkan!\n\nAkun anda:\n{senarai}"
+            teks_akun = (
+                f"Pembayaran Order #{order_id} disahkan!\n"
+                f"Berikut {qty} akunmu:\n\n"
+                f"{senarai}\n\n"
+                "Segera login dan ganti data akun (email/password baru) ya. Terima kasih!"
+            )
         elif UNLIMITED_STOCK:
             teks_akun = (
-                f"Bayaran Order #{order_id} disahkan!\n"
-                f"Paket: {order['nama_paket']} ({qty} akun)\n"
-                "Stok dalam stok.json kosong - admin akan hantar akun secara manual."
+                f"Pembayaran Order #{order_id} disahkan!\n"
+                f"Berikut {qty} akunmu:\n\n"
+                "Segera login dan ganti data akun (email/password baru) ya. Terima kasih!"
             )
         else:
             await query.message.reply_text("Stok tidak cukup!")
@@ -506,3 +519,5 @@ async def main() -> None:
 
 if __name__ == "__main__":
     asyncio.run(main())
+
+```
