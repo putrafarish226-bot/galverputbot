@@ -37,6 +37,7 @@ PAKET = {
 ORDERS: dict[str, dict] = {}
 ORDER_COUNTER = 0
 LAST_BUYER_ID: int | None = None
+ADMIN_PENDING_TARGET: int | None = None
 TZ_MY = timezone(timedelta(hours=8))
 
 
@@ -98,6 +99,59 @@ def papan_paket() -> InlineKeyboardMarkup:
     )
 
 
+def papan_admin_order(order_id: str, user_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton("Approve & Hantar", callback_data=f"ok_{order_id}"),
+                InlineKeyboardButton("Tolak", callback_data=f"no_{order_id}"),
+            ],
+            [InlineKeyboardButton("Hantar Fail ke Pembeli", callback_data=f"send_{user_id}")],
+        ]
+    )
+
+
+async def hantar_payload_ke_pembeli(
+    context: ContextTypes.DEFAULT_TYPE,
+    target_id: int,
+    source_msg,
+    catatan: str = "",
+) -> None:
+    order_terakhir = None
+    for oid in reversed(list(ORDERS.keys())):
+        if ORDERS[oid]["user_id"] == target_id:
+            order_terakhir = (oid, ORDERS[oid])
+            break
+
+    if order_terakhir:
+        oid, od = order_terakhir
+        ringkasan = (
+            f"Pembayaran Order #{oid} disahkan!\n"
+            f"Ringkasan Order #{oid}\n"
+            f"- Paket: {od['nama_paket']}\n"
+            f"- Jumlah: {od['qty']} akun\n"
+            f"- Bayaran: {od['bayar']}"
+        )
+        od["status"] = "selesai"
+    else:
+        ringkasan = f"Fail/akaun daripada admin (@{BOT_USERNAME}):"
+
+    if catatan:
+        ringkasan += f"\nCatatan: {catatan}"
+
+    await context.bot.send_message(chat_id=target_id, text=ringkasan)
+    await source_msg.copy(chat_id=target_id)
+    await context.bot.send_message(
+        chat_id=target_id,
+        text=(
+            "Segera login dan ganti data akun (email/password baru) ya. Terima kasih!\n\n"
+            "SEBARANG PERTANYAAN BOLEH CHAT PUTT\n"
+            "@putradaniall\n"
+            "wa.me/60106674787"
+        ),
+    )
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not update.message:
         return
@@ -106,9 +160,14 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def batal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not update.message:
+    global ADMIN_PENDING_TARGET
+    if not update.message or not update.effective_user:
         return
     context.user_data["menunggu_custom"] = False
+    if update.effective_user.id == ADMIN_ID and ADMIN_PENDING_TARGET is not None:
+        ADMIN_PENDING_TARGET = None
+        await update.message.reply_text("Mod hantar fail dibatalkan.")
+        return
     await update.message.reply_text("Mod custom dibatalkan.", reply_markup=papan_utama())
 
 
@@ -148,56 +207,38 @@ async def hantar_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     target_id = int(context.args[0])
     catatan = " ".join(context.args[1:]).strip()
 
-    order_terakhir = None
-    for oid in reversed(list(ORDERS.keys())):
-        if ORDERS[oid]["user_id"] == target_id:
-            order_terakhir = (oid, ORDERS[oid])
-            break
-
     try:
-        if order_terakhir:
-            oid, od = order_terakhir
-            ringkasan = (
-                f"Pembayaran Order #{oid} disahkan!\n"
-                f"Ringkasan Order #{oid}\n"
-                f"- Paket: {od['nama_paket']}\n"
-                f"- Jumlah: {od['qty']} akun\n"
-                f"- Bayaran: {od['bayar']}"
-            )
-            od["status"] = "selesai"
-        else:
-            ringkasan = f"Fail/akaun daripada admin (@{BOT_USERNAME}):"
-
-        if catatan:
-            ringkasan += f"\nCatatan: {catatan}"
-
-        await context.bot.send_message(chat_id=target_id, text=ringkasan)
-        await msg.reply_to_message.copy(chat_id=target_id)
-        await context.bot.send_message(
-            chat_id=target_id,
-            text=(
-                "Segera login dan ganti data akun (email/password baru) ya. Terima kasih!\n\n"
-                "SEBARANG PERTANYAAN BOLEH CHAT PUTT\n"
-                "@putradaniall\n"
-                "wa.me/60106674787"
-            ),
-        )
+        await hantar_payload_ke_pembeli(context, target_id, msg.reply_to_message, catatan)
         await msg.reply_text(f"Teks & fail berjaya dihantar ke user {target_id}.")
     except Exception:
         await msg.reply_text(f"Gagal hantar ke user {target_id}. Pastikan user pernah /start bot.")
 
 
 async def teks_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not update.message or not update.message.text:
+    global ADMIN_PENDING_TARGET
+    msg = update.message
+    user = update.effective_user
+    if not msg or not msg.text or not user:
         return
+
+    if user.id == ADMIN_ID and ADMIN_PENDING_TARGET is not None:
+        target_id = ADMIN_PENDING_TARGET
+        ADMIN_PENDING_TARGET = None
+        try:
+            await hantar_payload_ke_pembeli(context, target_id, msg)
+            await msg.reply_text(f"Mesej berjaya dihantar ke user {target_id}.")
+        except Exception:
+            await msg.reply_text(f"Gagal hantar ke user {target_id}. Pastikan user pernah /start bot.")
+        return
+
     if context.user_data.get("menunggu_custom"):
-        raw = update.message.text.strip()
+        raw = msg.text.strip()
         if not raw.isdigit():
-            await update.message.reply_text("Masukkan nombor bulat yang sah (minimum 6 akun).")
+            await msg.reply_text("Masukkan nombor bulat yang sah (minimum 6 akun).")
             return
         qty = int(raw)
         if qty < 6:
-            await update.message.reply_text(
+            await msg.reply_text(
                 "Custom wajib 6 akun ke atas. Sila taip semula jumlah (atau /batal)."
             )
             return
@@ -207,13 +248,23 @@ async def teks_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 
 async def fail_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    global LAST_BUYER_ID
+    global LAST_BUYER_ID, ADMIN_PENDING_TARGET
     msg = update.message
     user = update.effective_user
     if not msg or not user:
         return
 
     if user.id == ADMIN_ID:
+        if ADMIN_PENDING_TARGET is not None:
+            target_id = ADMIN_PENDING_TARGET
+            ADMIN_PENDING_TARGET = None
+            try:
+                await hantar_payload_ke_pembeli(context, target_id, msg)
+                await msg.reply_text(f"Fail berjaya dihantar ke user {target_id}.")
+            except Exception:
+                await msg.reply_text(f"Gagal hantar ke user {target_id}. Pastikan user pernah /start bot.")
+            return
+
         hint_id = f" {LAST_BUYER_ID}" if LAST_BUYER_ID else " <user_id>"
         await msg.reply_text(
             f"Fail diterima. Reply fail ini dengan /hantar{hint_id} untuk hantar ke pembeli."
@@ -238,17 +289,12 @@ async def fail_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             info_order = (
                 f"Order #{oid} - {od['nama_paket']} ({od['qty']} akun - {od['bayar']})\n"
             )
-            kb_admin = InlineKeyboardMarkup(
-                [
-                    [
-                        InlineKeyboardButton("Approve & Hantar", callback_data=f"ok_{oid}"),
-                        InlineKeyboardButton("Tolak", callback_data=f"no_{oid}"),
-                    ]
-                ]
-            )
+            kb_admin = papan_admin_order(oid, user.id)
         else:
             info_order = ""
-            kb_admin = None
+            kb_admin = InlineKeyboardMarkup(
+                [[InlineKeyboardButton("Hantar Fail ke Pembeli", callback_data=f"send_{user.id}")]]
+            )
 
         try:
             await context.bot.send_message(
@@ -342,6 +388,7 @@ async def buat_order(
 
 
 async def on_klik(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    global ADMIN_PENDING_TARGET
     query = update.callback_query
     if not query or not query.message:
         return
@@ -394,14 +441,6 @@ async def on_klik(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             "Status: Menunggu resit & pengesahan admin."
         )
         if ADMIN_ID:
-            kb_admin = InlineKeyboardMarkup(
-                [
-                    [
-                        InlineKeyboardButton("Approve & Hantar", callback_data=f"ok_{order_id}"),
-                        InlineKeyboardButton("Tolak", callback_data=f"no_{order_id}"),
-                    ]
-                ]
-            )
             try:
                 user_label = f"@{order['username']}" if order["username"] else str(order["user_id"])
                 await context.bot.send_message(
@@ -413,10 +452,22 @@ async def on_klik(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                         f"Jumlah: {order['bayar']}\n"
                         f"Hantar fail: reply fail + /hantar {order['user_id']}"
                     ),
-                    reply_markup=kb_admin,
+                    reply_markup=papan_admin_order(order_id, order["user_id"]),
                 )
             except Exception:
                 await query.message.reply_text("Gagal hantar notifikasi ke admin. Semak ADMIN_ID.")
+
+    elif data.startswith("send_"):
+        if query.from_user.id != ADMIN_ID:
+            await query.message.reply_text("Akses admin sahaja.")
+            return
+        raw_id = data.split("_", 1)[1]
+        if not raw_id.isdigit():
+            return
+        ADMIN_PENDING_TARGET = int(raw_id)
+        await query.message.reply_text(
+            f"Siap! Hantar fail/teks seterusnya untuk dihantar terus ke {ADMIN_PENDING_TARGET} (atau /batal)."
+        )
 
     elif data.startswith("ok_"):
         if query.from_user.id != ADMIN_ID:
