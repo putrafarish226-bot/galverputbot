@@ -171,7 +171,7 @@ async def buat_order(
         f"Harga asas: RM {harga_asas:.2f}\n"
         f"💳 Bayar persis: RM {bayar_persis:.2f}\n\n"
         "Kaedah: Touch 'n Go eWallet / DuitNow QR\n"
-        "Penama: PUTRA MUHAMMAD DANIAL FARISH BIN MOHD SHAHRIL\n[span_0](start_span)"[span_0](end_span)
+        "Penama: PUTRA MUHAMMAD DANIAL FARISH BIN MOHD SHAHRIL\n"
         "Tekan 'Saya Dah Bayar' selepas bayaran dibuat.\n"
         f"⏰ Berlaku 10 minit (hingga {tamat}).\n"
         "🎲 Akun diagih selepas disahkan."
