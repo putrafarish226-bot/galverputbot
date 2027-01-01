@@ -2,7 +2,7 @@ import asyncio
 import json
 import os
 import random
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from aiohttp import web
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -35,6 +35,7 @@ PAKET = {
 
 ORDERS: dict[str, dict] = {}
 ORDER_COUNTER = 575
+TZ_MY = timezone(timedelta(hours=8))
 
 
 def muat_stok() -> dict:
@@ -151,9 +152,8 @@ async def buat_order(
 
     ORDER_COUNTER += 1
     order_id = str(ORDER_COUNTER)
-    unik = random.randint(1, 99) / 100
-    bayar_persis = harga_asas + unik
-    tamat = (datetime.now() + timedelta(minutes=10)).strftime("%H:%M")
+    bayar_persis = round(harga_asas, 2)
+    tamat = (datetime.now(TZ_MY) + timedelta(minutes=10)).strftime("%H:%M")
 
     ORDERS[order_id] = {
         "user_id": user.id,
@@ -346,3 +346,4 @@ async def main() -> None:
 
 if __name__ == "__main__":
     asyncio.run(main())
+
