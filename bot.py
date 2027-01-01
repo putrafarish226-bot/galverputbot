@@ -1,4 +1,4 @@
-import asyncio
+iimport asyncio
 import json
 import os
 import random
@@ -17,14 +17,15 @@ from telegram.ext import (
 
 BASE_DIR = Path(__file__).resolve().parent
 STOK_FILE = BASE_DIR / "stok.json"
+BOT_USERNAME = os.getenv("BOT_USERNAME", "galvermlbot").strip().lstrip("@")
 TOKEN = os.getenv("BOT_TOKEN", "").strip()
 QR_URL = os.getenv("QR_URL", "").strip()
 UNLIMITED_STOCK = os.getenv("UNLIMITED_STOCK", "1").strip() == "1"
 
 try:
-    ADMIN_ID = int(os.getenv("ADMIN_ID", "0").strip())
+    ADMIN_ID = int(os.getenv("ADMIN_ID", "8432300106").strip())
 except ValueError:
-    ADMIN_ID = 0
+    ADMIN_ID = 8432300106
 
 PAKET = {
     "kecil": ("Paket Kecil", 10, 2.00),
@@ -34,7 +35,7 @@ PAKET = {
 }
 
 ORDERS: dict[str, dict] = {}
-ORDER_COUNTER = 575
+ORDER_COUNTER = 0
 TZ_MY = timezone(timedelta(hours=8))
 
 
@@ -61,7 +62,7 @@ def simpan_stok(data: dict) -> None:
 
 def teks_utama() -> str:
     return (
-        "Galver Put Shop\n"
+        f"Galver Put Shop (@{BOT_USERNAME})\n"
         "━━━━━━━━━━━━━━\n"
         "📦 Stok tersedia: ∞ akun\n"
         "DROP CHANGE SKIN\n"
@@ -110,6 +111,33 @@ async def batal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text("Mod custom dibatalkan.", reply_markup=papan_utama())
 
 
+async def hantar_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    msg = update.message
+    user = update.effective_user
+    if not msg or not user:
+        return
+    if user.id != ADMIN_ID:
+        await msg.reply_text("Akses admin sahaja.")
+        return
+    if not context.args or not context.args[0].isdigit():
+        await msg.reply_text("Guna: reply fail/mesej dengan /hantar <user_id>")
+        return
+    if not msg.reply_to_message:
+        await msg.reply_text("Sila reply fail atau mesej yang nak dihantar kepada pembeli.")
+        return
+
+    target_id = int(context.args[0])
+    try:
+        await context.bot.send_message(
+            chat_id=target_id,
+            text=f"📦 Fail/akaun daripada admin (@{BOT_USERNAME}):",
+        )
+        await msg.reply_to_message.copy(chat_id=target_id)
+        await msg.reply_text(f"✅ Berjaya dihantar ke user {target_id}.")
+    except Exception:
+        await msg.reply_text(f"❌ Gagal hantar ke user {target_id}. Pastikan user pernah /start bot.")
+
+
 async def teks_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not update.message or not update.message.text:
         return
@@ -127,6 +155,30 @@ async def teks_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         context.user_data["menunggu_custom"] = False
         total = round(qty * 0.20, 2)
         await buat_order(update, context, f"Custom ({qty} akun)", qty, total)
+
+
+async def fail_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    msg = update.message
+    user = update.effective_user
+    if not msg or not user:
+        return
+
+    if ADMIN_ID:
+        label = f"@{user.username}" if user.username else str(user.id)
+        try:
+            await context.bot.send_message(
+                chat_id=ADMIN_ID,
+                text=(
+                    f"📎 Fail/resit dari {label} (ID: {user.id})\n"
+                    f"Balas fail ini guna: /hantar {user.id}"
+                ),
+            )
+            await msg.copy(chat_id=ADMIN_ID)
+        except Exception:
+            await msg.reply_text("Gagal hantar fail ke admin. Semak ADMIN_ID.")
+            return
+
+    await msg.reply_text("✅ Fail/resit diterima. Admin akan semak.")
 
 
 async def buat_order(
@@ -157,6 +209,7 @@ async def buat_order(
 
     ORDERS[order_id] = {
         "user_id": user.id,
+        "username": user.username or "",
         "nama_paket": nama_paket,
         "qty": qty,
         "bayar": f"RM {bayar_persis:.2f}",
@@ -164,7 +217,7 @@ async def buat_order(
     }
 
     teks = (
-        f"🧾 Order #{order_id}\n"
+        f"🧾 Order #{order_id} · @{BOT_USERNAME}\n"
         "━━━━━━━━━━━━━━\n"
         f"Paket: {nama_paket}\n"
         f"Isi: {qty} akun acak\n"
@@ -173,7 +226,7 @@ async def buat_order(
         "Kaedah: Touch 'n Go eWallet / DuitNow QR\n"
         "Penama: PUTRA MUHAMMAD DANIAL FARISH BIN MOHD SHAHRIL\n"
         "Tekan 'Saya Dah Bayar' selepas bayaran dibuat.\n"
-        f"⏰ Berlaku 10 minit (hingga {tamat}).\n"
+        f"⏰ Berlaku 10 minit (hingga {tamat} MYT).\n"
         "🎲 Akun diagih selepas disahkan."
     )
     kb = InlineKeyboardMarkup(
@@ -240,7 +293,13 @@ async def on_klik(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             await query.message.reply_text("Order tidak ditemui atau sudah diproses.")
             return
         order["status"] = "menunggu_admin"
-        await query.message.reply_text(f"Order #{order_id} dihantar untuk semakan admin.")
+        await query.message.reply_text(
+            f"✅ Order #{order_id} diterima!\n"
+            f"Bot: @{BOT_USERNAME}\n"
+            f"Paket: {order['nama_paket']} ({order['qty']} akun)\n"
+            f"Jumlah: {order['bayar']}\n"
+            "Status: Menunggu pengesahan admin."
+        )
         if ADMIN_ID:
             kb_admin = InlineKeyboardMarkup(
                 [
@@ -251,13 +310,15 @@ async def on_klik(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 ]
             )
             try:
+                user_label = f"@{order['username']}" if order["username"] else str(order["user_id"])
                 await context.bot.send_message(
                     chat_id=ADMIN_ID,
                     text=(
-                        f"Semak bayaran Order #{order_id}\n"
-                        f"User: {order['user_id']}\n"
+                        f"Semak bayaran Order #{order_id} (@{BOT_USERNAME})\n"
+                        f"User: {user_label} (ID: {order['user_id']})\n"
                         f"Paket: {order['nama_paket']} ({order['qty']} akun)\n"
-                        f"Jumlah: {order['bayar']}"
+                        f"Jumlah: {order['bayar']}\n"
+                        f"Hantar fail: reply fail + /hantar {order['user_id']}"
                     ),
                     reply_markup=kb_admin,
                 )
@@ -329,7 +390,14 @@ async def main() -> None:
     app = ApplicationBuilder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("batal", batal))
+    app.add_handler(CommandHandler("hantar", hantar_admin))
     app.add_handler(CallbackQueryHandler(on_klik))
+    app.add_handler(
+        MessageHandler(
+            (filters.PHOTO | filters.Document.ALL) & ~filters.COMMAND,
+            fail_handler,
+        )
+    )
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, teks_handler))
 
     await app.initialize()
@@ -346,4 +414,3 @@ async def main() -> None:
 
 if __name__ == "__main__":
     asyncio.run(main())
-
