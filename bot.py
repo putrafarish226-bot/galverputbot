@@ -75,8 +75,14 @@ async def on_klik(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"Paket {qty} akun dipilih.\nSila bayar dan hantar bukti kepada admin untuk pengesahan."
         )
 
-
-app = ApplicationBuilder().token(TOKEN).build()
-app.add_handler(CommandHandler("start", start))
-app.add_handler(CallbackQueryHandler(on_klik))
-app.run_polling()
+  
+async def main():
+    await app.initialize()
+    await app.start()
+    await app.updater.start_polling()
+    try:
+        await asyncio.Event().wait()
+    finally:
+        await app.updater.stop()
+        await app.stop()
+        await app.shutdown()
